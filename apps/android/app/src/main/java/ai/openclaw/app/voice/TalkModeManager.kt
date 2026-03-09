@@ -54,6 +54,7 @@ class TalkModeManager(
   private val session: GatewaySession,
   private val supportsChatSubscribe: Boolean,
   private val isConnected: () -> Boolean,
+  private val languageOverride: () -> String,
 ) {
   companion object {
     private const val tag = "TalkMode"
@@ -518,6 +519,14 @@ class TalkModeManager(
         // than on-device which cuts off aggressively after short silences.
         putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
         putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+        val localeOverride = languageOverride().trim()
+        if (localeOverride.isNotEmpty() && localeOverride != "auto") {
+          android.util.Log.d(tag, "SpeechRecognizer Intent explicitly setting EXTRA_LANGUAGE=$localeOverride")
+          putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeOverride)
+          putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, localeOverride)
+          putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, true)
+          putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", arrayOf(localeOverride))
+        }
       }
 
     if (markListening) {
@@ -1205,6 +1214,15 @@ class TalkModeManager(
         }
       if (tts == null) return@withContext false
 
+      val localeOverride = languageOverride().trim()
+      if (localeOverride.isNotEmpty() && localeOverride != "auto") {
+        try {
+          tts.setLanguage(java.util.Locale.forLanguageTag(localeOverride))
+        } catch (err: Throwable) {
+          Log.w(tag, "Failed to set TTS language to $localeOverride: ${err.message}")
+        }
+      }
+
       tts.setOnUtteranceProgressListener(
         object : UtteranceProgressListener() {
           override fun onStart(utteranceId: String?) {}
@@ -1602,7 +1620,10 @@ class TalkModeManager(
         request.outputFormat?.takeIf { it.isNotEmpty() }?.let { put("output_format", JsonPrimitive(it)) }
         request.seed?.let { put("seed", JsonPrimitive(it)) }
         request.normalize?.let { put("apply_text_normalization", JsonPrimitive(it)) }
-        request.language?.let { put("language_code", JsonPrimitive(it)) }
+        request.language?.let { 
+          android.util.Log.d(tag, "ElevenLabs TTS request transmitting with language_code=$it")
+          put("language_code", JsonPrimitive(it)) 
+        }
         if (voiceSettingsEntries.isNotEmpty()) {
           put("voice_settings", voiceSettingsEntries)
         }
